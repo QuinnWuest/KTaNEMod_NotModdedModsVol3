@@ -57,7 +57,7 @@ public class NotChessScript : MonoBehaviour
     private int? _inputtedNumber;
 
     private int _timeRemaining;
-    private bool _beepReady = true;
+    private Coroutine _alarmCoroutine;
 
     private readonly List<CheckerCoordinate> _inputtedCoordinates = new List<CheckerCoordinate>();
     private List<CheckerCoordinate> _blacksLastMoves = new List<CheckerCoordinate>();
@@ -160,7 +160,7 @@ public class NotChessScript : MonoBehaviour
             }
             else
             {
-                if (_inputtedNumber != null)
+                if (_inputtedLetter != null)
                 {
                     Debug.LogFormat("[Not Chess #{0}] Pressed {1}, even though a letter has already been pressed. Strike.", _moduleId, "ABCDEF"[btn]);
                     _inputtedLetter = null;
@@ -311,7 +311,7 @@ public class NotChessScript : MonoBehaviour
 
                 foreach (var seq in _movesForInputtedPiece)
                 {
-                    if (_inputtedCoordinates.Count - 1 > seq.Count)
+                    if (_inputtedCoordinates.Count > seq.Count)
                         continue;
 
                     bool matches = true;
@@ -621,12 +621,6 @@ public class NotChessScript : MonoBehaviour
         if (_moduleSolved || _expectingFinalInput || _setReadyFlag || _lockModule || !_activated)
             return;
 
-        if (_beepReady && _timeRemaining == 42)
-        {
-            _beepReady = false;
-            StartCoroutine(AlarmChecker());
-        }
-
         decimal allSolvedModules = BombInfo.GetSolvedModuleNames().Count(x => !_ignoredModules.Contains(x));
         if (_moduleCount - allSolvedModules < 1)
         {
@@ -646,6 +640,15 @@ public class NotChessScript : MonoBehaviour
             Debug.LogFormat("[Not Chess #{0}] The bomb's timer has reached below three minutes. The next move will end the game, and final input will be required.", _moduleId);
             _setReadyFlag = true;
             return;
+        }
+    }
+
+    private void StopAlarm()
+    {
+        if (_alarmCoroutine != null)
+        {
+            StopCoroutine(_alarmCoroutine);
+            _alarmCoroutine = null;
         }
     }
 
@@ -672,6 +675,9 @@ public class NotChessScript : MonoBehaviour
     {
         for (_timeRemaining = _timerStart; _timeRemaining >= 0; _timeRemaining--)
         {
+            if (_timeRemaining == 42)
+                _alarmCoroutine = StartCoroutine(AlarmChecker());
+
             DisplayText.text = string.Format("{0}-{1}", "abcdefghijk"[_timeRemaining / 10], _timeRemaining % 10);
             if (!_expectingFinalInput)
             {
@@ -698,10 +704,11 @@ public class NotChessScript : MonoBehaviour
             if (_timeRemaining <= 41)
             _expectingInput = true;
             yield return new WaitForSeconds(1f);
-            Audio.PlaySoundAtTransform("NotChessTick", transform);
+            if (_timeRemaining > 0)
+                Audio.PlaySoundAtTransform("NotChessTick", transform);
         }
         _lockModule = true;
-        Debug.LogFormat("[Not Chess #{0}] Ran out of time. Strike.", _moduleId);
+        Debug.LogFormat("[Not Chess #{0}] Ran out of time. Strike. Resetting the board to its initial state.", _moduleId);
         _checkerBoard = _initialCheckerBoard;
         _expectingInput = false;
         _expectingFinalInput = false;
@@ -718,6 +725,7 @@ public class NotChessScript : MonoBehaviour
 
     private IEnumerator ResetCountdown()
     {
+        StopAlarm();
         Audio.PlaySoundAtTransform("NotChessReset", transform);
         DisplayText.text = "-";
         for (int i = 0; i < 24; i++)
@@ -736,7 +744,6 @@ public class NotChessScript : MonoBehaviour
             }
             yield return new WaitForSeconds(0.065f);
         }
-        _beepReady = true;
         _tpDidAGood = false;
         for (int i = 0; i < 6; i++)
             LedObjs[i].GetComponent<MeshRenderer>().material = LedMats[0];
@@ -745,6 +752,7 @@ public class NotChessScript : MonoBehaviour
 
     private IEnumerator SystemFailure()
     {
+        StopAlarm();
         if (_countdownTimer != null)
             StopCoroutine(_countdownTimer);
         Audio.PlaySoundAtTransform("NotChessSystemFailure", transform);
@@ -763,14 +771,14 @@ public class NotChessScript : MonoBehaviour
             yield return new WaitForSeconds(0.07f);
         }
         Module.HandleStrike();
-        _countdownTimer = StartCoroutine(CountdownTimer());
         LogAllPossibleMovesForWhite(_checkerBoard);
-        yield return new WaitForSeconds(2f);
+        yield return StartCoroutine(ResetCountdown());
         _lockModule = false;
     }
 
     private IEnumerator SolveAnimation()
     {
+        StopAlarm();
         yield return new WaitForSeconds(1.5f);
         Audio.PlaySoundAtTransform("NotChessFailsafe", transform);
         int interval = 54;
